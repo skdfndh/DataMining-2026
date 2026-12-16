@@ -2,7 +2,7 @@
 import unittest
 
 from quality import (BUYBACK, CAPEX, DEFERRED, REVENUE, breakdown, citations,
-                     debt_table, describe, improve, pair, replacement, select_tags)
+                     debt_table, describe, improve, pair, ratios, replacement, select_tags)
 
 
 class QualityTests(unittest.TestCase):
@@ -65,6 +65,51 @@ class QualityTests(unittest.TestCase):
         events = [dict(event='start',question=dict(company_cik='1',question='Market risks?'))]
         with self.assertRaises(ValueError):
             improve('Missing sources',events,None,None,{})
+
+
+class RatioTests(unittest.TestCase):
+    dates = ['2021-12-31','2022-12-31','2023-12-31']
+
+    def series(self,*numbers):
+        return {d:dict(usd_million=v) for d,v in zip(self.dates,numbers)}
+
+    def calculate(self,question,values,table=None):
+        return ratios(question,values,self.dates[-1],table or {})
+
+    def test_negative_margins(self):
+        result = self.calculate('profitability',{'Revenues':self.series(80,100,50),
+                                'NetIncomeLoss':self.series(-30,-20,-15)})
+        self.assertIn('-10.00 percentage points',result['lines'][0])
+
+    def test_zero_and_missing(self):
+        for sales in [self.series(100,0,200),self.series(100,200),self.series(30,20,-1)]:
+            self.assertFalse(self.calculate('profitability',{'Revenues':sales,
+                             'NetIncomeLoss':self.series(3,4,5)}))
+
+    def test_growth_needs_three_years(self):
+        data = {'Revenues':self.series(100,150,180)}
+        line = self.calculate('revenue growth',data)['lines'][0]
+        self.assertIn('50.00%',line)
+        self.assertIn('20.00%',line)
+        data['Revenues'].pop(self.dates[0])
+        self.assertFalse(self.calculate('revenue growth',data))
+
+    def test_volume_units(self):
+        values = {'Revenues':self.series(50,100,120)}
+        table = dict(kind='volume',thousands=[80,50])
+        line = self.calculate('revenue intensity',values,table)['lines'][0]
+        self.assertIn('USD 2,000',line)
+        self.assertIn('USD 1,500',line)
+        self.assertIn('-25.00%',line)
+        table['thousands'][0] = 0
+        self.assertFalse(self.calculate('revenue intensity',values,table))
+
+    def test_railway_ratio(self):
+        data = {'Revenues':self.series(40,100,100),'OperatingIncomeLoss':self.series(10,20,30)}
+        line = self.calculate('railway operating ratio',data)['lines'][0]
+        self.assertIn('80.00%',line)
+        self.assertIn('70.00%',line)
+        self.assertIn('-10.00 percentage points',line)
 
 
 if __name__=='__main__':

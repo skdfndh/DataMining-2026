@@ -112,8 +112,11 @@ def breakdown(index, cik, question, end):
                 continue
             line = (f'Net product sales in {year} were USD {total[1]}m ({a[0]} USD {a[1]}m, '
                     f'{b[0]} USD {b[1]}m), compared with USD {total[2]}m in {year-1}.')
-        return dict(line=line,sql=sql,params=params,header=header,row=row,
-                    refs=[f'{file}#{h}',f'{file}#{r}'],kind='volume' if volume else 'products')
+        result = dict(line=line,sql=sql,params=params,header=header,row=row,
+                      refs=[f'{file}#{h}',f'{file}#{r}'],kind='volume' if volume else 'products')
+        if volume:
+            result['thousands'] = [float(v.replace(',','')) for v in (now,old)]
+        return result
     return {}
 
 
@@ -157,7 +160,58 @@ def citations(body, hits, refs):
     return audit
 
 
-def improve(answer, events, db, index, cache):
+def ratios(question, earnings, end, table):
+    q = question.lower()
+    for tag in REVENUE:
+        revenue = pair(earnings.get(tag,{}),end)
+        if revenue:
+            break
+    if not revenue or any(r['usd_million']<=0 for r in revenue.values()):
+        return {}
+    a,b = sorted(revenue)
+    x,y = (revenue[d]['usd_million'] for d in (a,b))
+    rows = {tag:dict(revenue)}
+    lines = []
+    if 'revenue growth' in q:
+        prev = pair(earnings[tag],a)
+        if prev and prev[min(prev)]['usd_million']>0:
+            rows[tag].update(prev)
+            old = 100*(x/prev[min(prev)]['usd_million']-1)
+            lines.append(f'Revenue growth was {old:.2f}% in FY{a[:4]} versus {100*(y/x-1):.2f}% in FY{b[:4]}.')
+    if 'revenue intensity' in q and table.get('kind')=='volume':
+        # 百万美元除以千单位，换算成美元需要乘一千。
+        now,old = table['thousands']
+        if min(now,old)>0:
+            lines.append(f'Revenue per unit was about USD {1000*x/old:,.0f} in {a[:4]} and '
+                         f'USD {1000*y/now:,.0f} in {b[:4]} ({100*(y*old/(x*now)-1):+.2f}%).')
+    if re.search('profitability|profit margin|operating ratio',q):
+        for metric,label in [('OperatingIncomeLoss','Operating margin'),('NetIncomeLoss','Net margin')]:
+            data = pair(earnings.get(metric,{}),end)
+            if not data or ('operating ratio' in q and metric=='NetIncomeLoss'):
+                continue
+            rows[metric] = data
+            u,v = (100*data[d]['usd_million']/revenue[d]['usd_million'] for d in (a,b))
+            if 'railway operating ratio' in q:
+                u,v = 100-u,100-v
+                label = 'Estimated railway operating ratio (100% minus operating margin)'
+            lines.append(f'{label}: {u:.2f}% ({a}) to {v:.2f}% ({b}), {v-u:+.2f} percentage points.')
+    return dict(lines=lines,rows=rows) if lines else {}
+
+
+def profit_driver(index,cik,end):
+    sql = """SELECT file,seq,body FROM docs WHERE docs MATCH ? AND cik=? AND file LIKE ?
+             ORDER BY bm25(docs),seq LIMIT 8"""
+    params = ('"net income" AND "operating expenses" AND "primarily"',cik,'%'+end.replace('-','')+'.htm')
+    for file,seq,body in index.execute(sql,params):
+        first = body.split('. ',1)[0]
+        if (first.lower().startswith(('income from','net income','operating income'))
+                and 'primarily' in first and 'operating expenses' in first.lower()
+                and end[:4] in first and str(int(end[:4])-1) in first and '|' not in first):
+            return dict(line=first.rstrip('.')+'.',ref=f'{file}#{seq}',sql=sql,params=params,body=body)
+    return {}
+
+
+def improve(answer, events, db, index, cache, with_ratios=False):
     q = next(e['question'] for e in events if e['event']=='start')
     cik = q['company_cik']
     hits = [h for e in events if e['event']=='tool' for h in e['result'].get('hits',[])]
@@ -172,12 +226,15 @@ def improve(answer, events, db, index, cache):
             raise ValueError('原核验文字不匹配')
         refs = [r for r in refs if r!='10-K annual facts']
     tags = select_tags(q['question'],notes)
+    extra,driver = {},{}
+    calculate = with_ratios and re.search(
+        'profitability|profit margin|railway operating ratio|revenue intensity|revenue growth',q['question'],re.I)
     values,table,queries = {},{},[]
-    if tags:
+    if tags or calculate:
         date = max(f.stem.split('-')[-1] for f in (DATA/'filings'/cik).glob('*.htm'))
         end = f'{date[:4]}-{date[4:6]}-{date[6:]}'
         for group,names in GROUPS.items():
-            if not set(tags).intersection(names):
+            if not set(tags).intersection(names) and not (calculate and group=='earnings'):
                 continue
             key = (cik,group)
             cached = key in cache
@@ -192,9 +249,21 @@ def improve(answer, events, db, index, cache):
             table = debt_table(index,cik,hits,end)
         elif any(t in REVENUE for t in values):
             table = breakdown(index,cik,q['question'],end)
+        if calculate:
+            extra = ratios(q['question'],cache[cik,'earnings'],end,table)
+            if extra and re.search(r'what drove|drivers|why',q['question'],re.I):
+                driver = profit_driver(index,cik,end)
     edits,kept = [],[]
     for sentence in re.split(r'(?<!vs\.)(?<=[.!?])\s+',body.strip(),flags=re.I):
         reason = replacement(sentence,values,table)
+        if extra and sentence.lower().startswith('revenue intensity trend:'):
+            reason = 'per_unit'
+        if driver and sentence.startswith('This was driven by'):
+            reason = 'source_driver'
+        if driver and sentence.startswith('Evidence:') and SEQ.search(sentence):
+            reason = 'source_reference'
+        if extra and 'railway operating ratio' in sentence.lower() and 'percentage point' in sentence:
+            reason = 'ratio_precision'
         if reason:
             edits.append(dict(reason=reason,original=sentence))
         else:
@@ -202,16 +271,22 @@ def improve(answer, events, db, index, cache):
     lines = [describe(t,v) for t,v in values.items()]
     if table:
         lines.append(table['line'])
-    text = ' '.join(lines+kept if edits else kept+lines)
+    prefix = extra.get('lines',[])
+    if driver:
+        file,seq = driver['ref'].rsplit('#',1)
+        prefix = prefix+[driver['line'],f"Source: {file} (seq {seq})."]
+        hits.append(dict(file=file,seq=int(seq),text=driver['body']))
+    text = ' '.join(prefix+(lines+kept if edits else kept+lines))
     audit = citations(text,hits,refs)
     refs.extend(table.get('refs',[]))
     refs.extend('10-K '+t for t in values)
+    refs.extend('10-K '+t for t in extra.get('rows',{}))
     result = text+mark+', '.join(dict.fromkeys(refs))+']'
     return result,dict(edits=edits,removed_notes=notes,queries=queries,values=values,table=table,
-                       unavailable=[t for t in tags if t not in values],citations=audit)
+                       unavailable=[t for t in tags if t not in values],citations=audit,ratios=extra,driver=driver)
 
 
-def replay(run):
+def replay(run,with_ratios=False):
     if not run.isidentifier():
         raise ValueError('运行名无效')
     src = WORK/'outputs/train_final'
@@ -231,13 +306,14 @@ def replay(run):
         for p in preds:
             qid = p['question_id']
             t = time.perf_counter()
-            p['answer'],audit = improve(p['answer'],events[qid],db,index,cache)
+            p['answer'],audit = improve(p['answer'],events[qid],db,index,cache,with_ratios)
             logs.append(dict(question_id=qid,seconds=time.perf_counter()-t,**audit))
     dst.mkdir(exist_ok=False)
     write(dst/'predictions.json',preds)
     write(dst/'audit.json',logs)
     refs = [r for log in logs for r in log['citations']]
-    stats = dict(count=len(preds),replaced=sum(len(log['edits']) for log in logs),
+    stats = dict(count=len(preds),with_ratios=with_ratios,derived=sum(bool(l['ratios']) for l in logs),
+                 replaced=sum(len(log['edits']) for log in logs),
                  mentions=len(refs),before=sum(r['already_listed'] for r in refs),
                  after=sum(bool(r['ref']) for r in refs),seconds=time.perf_counter()-start)
     files = [src/'predictions.json',src/'events.jsonl',Path(__file__),Path(__file__).with_name('evidence.py')]
@@ -249,4 +325,6 @@ def replay(run):
 if __name__=='__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--run',default='quality')
-    replay(parser.parse_args().run)
+    parser.add_argument('--ratios',action='store_true')
+    args = parser.parse_args()
+    replay(args.run,args.ratios)
