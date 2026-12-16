@@ -1,6 +1,6 @@
 # 数据挖掘导论 · 2026 课程大作业
 
-任务一、二已实现，详见[图像实验报告（PDF）](reports/images.pdf)。任务三、四保留代码骨架。拓展二的运行方法见 [企业财务问答 Agent](extension/README.md)。
+任务一、二已实现，详见[图像实验报告（PDF）](reports/images.pdf)。任务三、四已在 `实验三四` 分支完成，详见[任务三与任务四实验报告（PDF）](report/实验报告_任务三与任务四.pdf)。拓展二的运行方法见 [企业财务问答 Agent](extension/README.md)。
 
 ## 分工与任务
 
@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | [1 · 图像无监督聚类](task1_clustering/main.py) | `Cluster.zip` | leelyn69211111 |
 | [2 · 图像异常检测](task2_anomaly/main.py) | `Image_Anomaly_Detection.zip` | leelyn69211111 |
-| [3 · 气象时间序列预测](task3_forecasting/main.py) | `weather.csv` | 待认领 |
-| [4 · 无监督疾病判断](task4_thyroid/main.py) | `thyroid.zip` | 待认领 |
+| [3 · 气象时间序列预测](task3_forecasting/main.py) | `weather.csv` | 实验三四分支 |
+| [4 · 无监督疾病判断](task4_thyroid/main.py) | `thyroid.zip` | 实验三四分支 |
 | [拓展二 · 企业财务问答 Agent](extension/README.md) | `FinanceQA.zip` | skdfndh |
 
 - **图像无监督聚类**　提取图像特征，将 600 张图像聚为 6 类，仅在评价时使用真实标签。
@@ -37,6 +37,8 @@ mkdir data
 从课程总压缩包中取出 `Cluster.zip` 和 `Image_Anomaly_Detection.zip` 放进 `data/`，保留这两个 ZIP 的内部结构。两个任务可以单独运行。`python check.py` 检查四份必做数据是否齐全，只做图像任务时可跳过。
 
 两个任务共用冻结的 ResNet-18，首次运行时 torchvision 自动下载权重。离线环境可提前把[官方权重](https://download.pytorch.org/models/resnet18-f37072fd.pth)放到 `data/weights/resnet18-f37072fd.pth`。不需要 GPU。
+
+进行任务三、四时，再将课程数据中的 `weather.csv` 与 `thyroid.zip` 放入 `data/`。这两个任务的核心计算依赖为 NumPy 与 pandas，已包含在 `requirements.txt` 中；运行与测试不依赖 GPU 或模型权重。
 
 ## 复现图像实验
 
@@ -66,11 +68,33 @@ python plots.py
 
 `results/task2/` 保存两种方法的 `metrics.json`、各产品的 `*_validation.csv`、测试预测 `hazelnut.csv` 和 `zipper.csv`，以及分数图 `scores.png`。0 表示正常，1 表示异常，混淆矩阵行是真值、列是预测。阈值计算使用完整精度。
 
-### 报告与其余入口
+### 任务三 · 气象时间序列预测
+
+对天气数据先删除重复时间戳，将 ≤ −9990 的哨兵读数置为缺失，再仅用训练部分计算中位数和 z-score 统计量。以过去 12 个时刻的全部 21 项指标作为 252 维输入，目标为下一时刻 CO₂。模型采用带持续性连接的残差岭回归，即先用岭回归预测 CO₂ 相对上一时刻的增量，再叠加到上一时刻观测值上。正则参数只在训练集内部按时间切出的验证集上选择，测试集不参与调参。
+
+外层按时间顺序 80% / 20% 划分：20,959 行训练、5,240 行测试；有效训练窗口 20,913、测试窗口 5,240。测试集 RMSE 为 **3.2477 ppm**、MAE 为 **1.8157 ppm**、R² 为 **0.9793**、MAPE 为 **0.4129%**。
+
+### 任务四 · 无监督疾病判断
+
+仅使用 1,839 条正常训练样本的六维特征拟合中位数与 MAD 稳健尺度，以标准化向量的欧氏范数作为异常分数；阈值取正常训练分数的第 99 百分位（预设污染率 1%），不读取测试标签。测试集共 1,933 条，其中正常 1,839 条、患病 94 条。本文方法取得 ROC-AUC **0.9794**、Average Precision **0.8277**；默认阈值下 Precision **0.7596**、Recall **0.8404**、Specificity **0.9864**、F1 **0.7980**，并给出标准马氏距离、kNN 基线及阈值敏感性分析。
+
+### 复现任务三、四
+
+在仓库根目录执行：
+
+```powershell
+python -m task3_forecasting.main
+python -m task4_thyroid.main
+python -m unittest tests.test_metrics tests.test_forecasting tests.test_thyroid -v
+```
+
+任务三输出 `results/task3/metrics.json` 与 `predictions.csv`；任务四输出 `results/task4/metrics.json` 与 `predictions.csv`。原始数据与运行结果由 `.gitignore` 排除，不上传仓库。详细环境、输入放置、输出字段、防泄漏约束与排错说明见 [任务三、四复现说明](docs/复现说明.md)。
+
+### 报告
 
 [聚类正文](reports/clustering.tex)和[检测正文](reports/anomaly.tex)按课程模板分节。合并时将正文及两张结果图按相对路径复制到总报告工程。独立版使用 Windows 字体，绘图后在仓库根目录执行两次 `xelatex -output-directory=results reports/images.tex`，得到 `results/images.pdf`。
 
-任务三、四的预留入口为 `python -m task3_forecasting.main` 和 `python -m task4_thyroid.main`，目前会抛出 `NotImplementedError`。
+任务三、四的黑白版实验报告见 [实验报告_任务三与任务四.pdf](report/实验报告_任务三与任务四.pdf)，并附 [Markdown 版本](report/实验报告_任务三与任务四.md)。
 
 ## 协作流程
 
