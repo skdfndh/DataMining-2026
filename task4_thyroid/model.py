@@ -172,10 +172,7 @@ class KNNAnomalyDetector:
             raise ValueError("k must be at least 1 and smaller than the training size")
         self.center_, self.scale_ = _robust_location_scale(matrix)
         self.train_Z_ = (matrix - self.center_) / self.scale_
-        distances = self._pairwise_distances(self.train_Z_, self.train_Z_)
-        np.fill_diagonal(distances, np.inf)
-        nearest = np.partition(distances, self.k - 1, axis=1)[:, : self.k]
-        scores = nearest.mean(axis=1)
+        scores = self._neighbor_scores(self.train_Z_, exclude_self=True)
         self.train_scores_ = scores
         self.threshold_ = float(np.quantile(scores, 1.0 - self.contamination))
         return self
@@ -189,6 +186,19 @@ class KNNAnomalyDetector:
         )
         return np.sqrt(np.maximum(squared, 0.0))
 
+    def _neighbor_scores(self, queries: np.ndarray, *, exclude_self: bool) -> np.ndarray:
+        # 分块计算避免保留整张距离矩阵。训练时仅排除自身，保留同值的其他样本。
+        scores = np.empty(len(queries))
+        for start in range(0, len(queries), 256):
+            block = queries[start:start + 256]
+            distances = self._pairwise_distances(block, self.train_Z_)
+            if exclude_self:
+                rows = np.arange(len(block))
+                distances[rows, start + rows] = np.inf
+            distances.partition(self.k - 1, axis=1)
+            scores[start:start + len(block)] = distances[:, :self.k].mean(axis=1)
+        return scores
+
     def score_samples(self, X: Any) -> np.ndarray:
         matrix = _validate_matrix(X)
         if self.center_ is None or self.scale_ is None or self.train_Z_ is None:
@@ -196,9 +206,7 @@ class KNNAnomalyDetector:
         if matrix.shape[1] != self.center_.size:
             raise ValueError("X has a different feature count from the fitted model")
         standardized = (matrix - self.center_) / self.scale_
-        distances = self._pairwise_distances(standardized, self.train_Z_)
-        nearest = np.partition(distances, self.k - 1, axis=1)[:, : self.k]
-        return nearest.mean(axis=1)
+        return self._neighbor_scores(standardized, exclude_self=False)
 
     def predict(self, X: Any) -> np.ndarray:
         if self.threshold_ is None:
@@ -321,6 +329,19 @@ def run_thyroid(
         dataset.y_test, knn_scores, float(knn.threshold_)
     )
 
+    # 六维数值相同不能证明样本身份相同，保留课程划分并另报未重合子集。
+    seen = set(map(tuple, dataset.train_X))
+    novel = np.array([tuple(row) not in seen for row in dataset.test_X])
+    overlap = {
+        "train_unique_vectors": len(seen),
+        "test_matching_rows": int((~novel).sum()),
+        "test_matching_positive_rows": int(dataset.y_test[~novel].sum()),
+    }
+    if np.unique(dataset.y_test[novel]).size == 2:
+        overlap["unmatched_primary"] = _ranking_and_threshold_metrics(
+            dataset.y_test[novel], primary_scores[novel], float(primary.threshold_)
+        )
+
     sensitivity: list[dict[str, Any]] = []
     for assumed_contamination in (0.005, 0.01, 0.02, 0.03, 0.05):
         threshold = float(
@@ -416,6 +437,7 @@ def run_thyroid(
             },
         },
         "threshold_sensitivity": sensitivity,
+        "feature_overlap": overlap,
         "feature_profile_sorted_by_disease_shift": feature_profile_sorted,
         "protocol": {
             "training_uses_only_normal_samples": True,

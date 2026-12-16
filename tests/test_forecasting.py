@@ -17,6 +17,18 @@ from task3_forecasting.model import (
 
 
 class WeatherPreprocessingTests(unittest.TestCase):
+    def test_gap_inside_window_and_before_target(self) -> None:
+        times = pd.date_range("2024-01-01", periods=9, freq="10min").delete(4)
+        x = np.arange(16).reshape(8, 2)
+        batch = make_windows(x, x, x[:, 0], times.to_numpy(), target_index=0,
+                             first_target=2, last_target=7, lookback=2)
+        np.testing.assert_array_equal(batch.target_indices, [2, 3, 6, 7])
+        np.testing.assert_array_equal(batch.X[2], [8, 9, 10, 11])
+
+    def test_empty_timestamp_is_invalid(self) -> None:
+        with self.assertRaises(ValueError):
+            clean_weather_frame(pd.DataFrame({"date": [None], "CO2 (ppm)": [410.0]}))
+
     def test_clean_sorts_deduplicates_and_replaces_sentinels(self) -> None:
         frame = pd.DataFrame(
             {

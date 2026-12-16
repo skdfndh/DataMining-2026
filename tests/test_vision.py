@@ -11,6 +11,17 @@ from task2_anomaly.main import ROOT, calibrate, distances, evaluate, select_meth
 
 
 class ImageTasksTest(unittest.TestCase):
+    def test_unmatched_clusters_are_still_counted(self):
+        result = cluster_metrics(['a', 'a', 'b'], [0, 1, 2])
+        self.assertEqual(np.sum(result['counts']), 3)
+        self.assertEqual(sorted(result['cluster_ids']), [0, 1, 2])
+        self.assertAlmostEqual(result['accuracy'], 2 / 3)
+
+    def test_calibration_rejects_unusable_data(self):
+        for labels, scores in [([0, 0], [1, 2]), ([0, 1], [1, np.nan]), ([0, 1], [1])]:
+            with self.assertRaises(ValueError):
+                calibrate(labels, scores)
+
     def test_cluster_ids_are_arbitrary(self):
         result = cluster_metrics(['a', 'a', 'b', 'b'], [1, 1, 0, 0])
         self.assertEqual(result['accuracy'], 1)

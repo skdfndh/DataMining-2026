@@ -19,7 +19,7 @@ def clustering(folder):
     for (i, j), count in np.ndenumerate(matrix):
         ax.text(j, i, str(count), ha='center', va='center', fontsize=9,
                 color='white' if count > matrix.max() / 2 else '#617383')
-    ax.set_xticks(range(len(matrix)), [f'C{i}' for i in result['cluster_ids']])
+    ax.set_xticks(range(matrix.shape[1]), [f'C{i}' for i in result['cluster_ids']])
     ax.set_yticks(range(len(matrix)), result['classes'])
     ax.set_xlabel('Cluster ID after column permutation')
     ax.tick_params(length=0, pad=5, labelsize=9)

@@ -17,6 +17,16 @@ from task4_thyroid.model import (
 
 
 class RobustDetectorTests(unittest.TestCase):
+    def test_knn_blocks_exclude_only_the_training_row(self) -> None:
+        data = np.arange(270, dtype=float).reshape(-1, 1)
+        data[260] = data[0]
+        model = KNNAnomalyDetector(k=3).fit(data)
+        z = model.train_Z_.ravel()
+        distances = np.abs(z[:, None] - z[None, :])
+        np.testing.assert_allclose(model.score_samples(data), np.sort(distances)[:, :3].mean(1), atol=1e-7)
+        np.fill_diagonal(distances, np.inf)
+        np.testing.assert_allclose(model.train_scores_, np.sort(distances)[:, :3].mean(1), atol=1e-7)
+
     def test_robust_location_and_scale_use_mad(self) -> None:
         X = np.array([[0.0, 5.0], [1.0, 5.0], [2.0, 5.0], [100.0, 5.0]])
         center, scale = _robust_location_scale(X)
@@ -73,6 +83,7 @@ class ThyroidEndToEndTests(unittest.TestCase):
         feature_names = [f"feature_{index}" for index in range(1, 7)]
         train = pd.DataFrame(rng.normal(size=(160, 6)), columns=feature_names)
         normal_test = rng.normal(size=(120, 6))
+        normal_test[0] = train.iloc[0].to_numpy()
         disease_test = rng.normal(loc=5.0, size=(20, 6))
         test_X = np.vstack([normal_test, disease_test])
         test = pd.DataFrame(test_X, columns=feature_names)
@@ -97,6 +108,8 @@ class ThyroidEndToEndTests(unittest.TestCase):
             self.assertEqual(results["dataset"]["train_rows"], 160)
             self.assertEqual(results["dataset"]["test_rows"], 140)
             self.assertEqual(results["dataset"]["test_disease"], 20)
+            self.assertEqual(results["feature_overlap"]["test_matching_rows"], 1)
+            self.assertEqual(results["feature_overlap"]["test_matching_positive_rows"], 0)
             self.assertEqual(len(predictions), 140)
             self.assertTrue(saved["protocol"]["training_uses_only_normal_samples"])
             self.assertFalse(saved["protocol"]["test_labels_used_to_fit_or_set_threshold"])

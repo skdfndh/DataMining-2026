@@ -33,6 +33,8 @@ def clean_weather_frame(
 
     work = frame.copy()
     timestamps = pd.to_datetime(work[DATE_COLUMN], errors="raise")
+    if timestamps.isna().any():
+        raise ValueError("气象数据存在空时间戳")
     work[TIMESTAMP_COLUMN] = timestamps
     work = work.sort_values(TIMESTAMP_COLUMN, kind="mergesort").reset_index(drop=True)
 
@@ -201,25 +203,23 @@ def make_windows(
     if first_target < lookback or last_target >= n_rows or first_target > last_target:
         raise ValueError("invalid target interval for the requested lookback")
 
-    features: list[np.ndarray] = []
-    targets: list[float] = []
-    previous_co2: list[float] = []
-    indices: list[int] = []
-    for index in range(first_target, last_target + 1):
-        if not np.isfinite(target_raw[index]):
-            continue
-        features.append(standardized[index - lookback : index].reshape(-1))
-        targets.append(float(target_raw[index]))
-        previous_co2.append(float(imputed_raw[index - 1, target_index]))
-        indices.append(index)
-    if not features:
+    indices = np.arange(first_target, last_target + 1)
+    valid = np.isfinite(target_raw[indices])
+    if np.issubdtype(timestamps_array.dtype, np.datetime64):
+        # 包括最后一个输入到预测目标的间隔，避免跨缺测段拼出虚假的两小时窗口。
+        breaks = np.diff(timestamps_array) != np.timedelta64(10, "m")
+        segment = np.r_[0, np.cumsum(breaks)]
+        valid &= segment[indices] == segment[indices - lookback]
+    index_array = indices[valid]
+    if not index_array.size:
         raise ValueError("no valid supervised windows were produced")
 
-    index_array = np.asarray(indices, dtype=int)
+    windows = np.lib.stride_tricks.sliding_window_view(standardized, lookback, axis=0)
+    features = windows.swapaxes(1, 2)[index_array - lookback]
     return WindowBatch(
-        X=np.stack(features, axis=0),
-        y=np.asarray(targets, dtype=float),
-        co2_last=np.asarray(previous_co2, dtype=float),
+        X=features.reshape(len(index_array), -1),
+        y=target_raw[index_array],
+        co2_last=imputed_raw[index_array - 1, target_index],
         target_indices=index_array,
         timestamps=timestamps_array[index_array],
     )
@@ -499,6 +499,8 @@ def train_and_evaluate(
             "target": TARGET_COLUMN,
             "n_train_windows": int(train_batch.n_samples),
             "n_test_windows": int(test_batch.n_samples),
+            "nonstandard_intervals": int(np.count_nonzero(np.diff(timestamps) != np.timedelta64(10, "m"))),
+            "test_windows_excluded_for_gaps": int(np.isfinite(raw_target[n_train:]).sum() - test_batch.n_samples),
             "first_test_target_timestamp": str(
                 pd.Timestamp(test_batch.timestamps[0])
             ),

@@ -76,11 +76,19 @@ def score(model, archive, names, bank):
 
 def calibrate(y, scores):
     """Maximize validation balanced accuracy. Break ties toward fewer false alarms."""
-    values = np.unique(scores.astype(float))
+    y = np.asarray(y)
+    scores = np.asarray(scores, dtype=float)
+    if scores.ndim != 1 or y.shape != scores.shape or not np.isfinite(scores).all():
+        raise ValueError('验证分数须为有限的一维数组，且与标签等长')
+    if not np.array_equal(np.unique(y), [0, 1]):
+        raise ValueError('校准需要正常和异常两类验证样本')
+    # 按同分样本成组累计，避免构造样本数乘候选阈值数的布尔矩阵。
+    values, groups = np.unique(scores, return_inverse=True)
     cuts = np.r_[values[0], (values[1:] + values[:-1]) / 2, np.nextafter(values[-1], np.inf)]
-    pred = scores[:, None] >= cuts
-    recall = pred[y == 1].mean(axis=0)
-    specificity = (~pred[y == 0]).mean(axis=0)
+    positives = np.bincount(groups[y == 1], minlength=len(values))
+    negatives = np.bincount(groups[y == 0], minlength=len(values))
+    recall = np.r_[positives[::-1].cumsum()[::-1], 0] / positives.sum()
+    specificity = np.r_[0, negatives.cumsum()] / negatives.sum()
     balanced = np.round((recall + specificity) / 2, 12)
     i = len(cuts) - 1 - balanced[::-1].argmax()
     return float(cuts[i]), float(balanced[i])

@@ -1,6 +1,6 @@
 # 数据挖掘导论 · 2026 课程大作业
 
-任务一、二已实现，详见[图像实验报告（PDF）](reports/images.pdf)。任务三、四已在 `实验三四` 分支完成，详见[任务三与任务四实验报告（PDF）](report/实验报告_任务三与任务四.pdf)。拓展二的运行方法见 [企业财务问答 Agent](extension/README.md)。
+四项必做实验与拓展二已实现。查看[任务一、二报告](reports/images.pdf)、[任务三、四修订报告](reports/tabular.pdf)和[拓展二复现说明](extension/README.md)。
 
 ## 分工与任务
 
@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | [1 · 图像无监督聚类](task1_clustering/main.py) | `Cluster.zip` | leelyn69211111 |
 | [2 · 图像异常检测](task2_anomaly/main.py) | `Image_Anomaly_Detection.zip` | leelyn69211111 |
-| [3 · 气象时间序列预测](task3_forecasting/main.py) | `weather.csv` | 实验三四分支 |
-| [4 · 无监督疾病判断](task4_thyroid/main.py) | `thyroid.zip` | 实验三四分支 |
+| [3 · 气象时间序列预测](task3_forecasting/main.py) | `weather.csv` | baozhiyige |
+| [4 · 无监督疾病判断](task4_thyroid/main.py) | `thyroid.zip` | baozhiyige |
 | [拓展二 · 企业财务问答 Agent](extension/README.md) | `FinanceQA.zip` | skdfndh |
 
 - **图像无监督聚类**　提取图像特征，将 600 张图像聚为 6 类，仅在评价时使用真实标签。
@@ -38,14 +38,14 @@ mkdir data
 
 两个任务共用冻结的 ResNet-18，首次运行时 torchvision 自动下载权重。离线环境可提前把[官方权重](https://download.pytorch.org/models/resnet18-f37072fd.pth)放到 `data/weights/resnet18-f37072fd.pth`。不需要 GPU。
 
-进行任务三、四时，再将课程数据中的 `weather.csv` 与 `thyroid.zip` 放入 `data/`。这两个任务的核心计算依赖为 NumPy 与 pandas，已包含在 `requirements.txt` 中；运行与测试不依赖 GPU 或模型权重。
+进行任务三、四时，将 `weather.csv` 与 `thyroid.zip` 放入 `data/`。这两项只依赖 NumPy 和 pandas。四项全部安装后，执行 `python check.py` 检查数据，再运行 `python -m unittest discover -s tests -v` 进行全套回归测试。
 
 ## 复现图像实验
 
 在仓库根目录执行。单元测试不依赖课程数据或权重，绘图需要先完成两个实验。
 
 ```powershell
-python -m unittest discover -s tests -v
+python -m unittest tests.test_vision -v
 python -m task1_clustering.main
 python -m task2_anomaly.main
 python plots.py
@@ -72,7 +72,7 @@ python plots.py
 
 对天气数据先删除重复时间戳，将 ≤ −9990 的哨兵读数置为缺失，再仅用训练部分计算中位数和 z-score 统计量。以过去 12 个时刻的全部 21 项指标作为 252 维输入，目标为下一时刻 CO₂。模型采用带持续性连接的残差岭回归，即先用岭回归预测 CO₂ 相对上一时刻的增量，再叠加到上一时刻观测值上。正则参数只在训练集内部按时间切出的验证集上选择，测试集不参与调参。
 
-外层按时间顺序 80% / 20% 划分：20,959 行训练、5,240 行测试；有效训练窗口 20,913、测试窗口 5,240。测试集 RMSE 为 **3.2477 ppm**、MAE 为 **1.8157 ppm**、R² 为 **0.9793**、MAPE 为 **0.4129%**。
+按时间顺序 80% / 20% 划分，训练 20,959 行、测试 5,240 行。窗口内及到预测时刻的相邻间隔都须为 10 分钟。排除跨越采样缺口的 12 个测试目标后，有效训练窗口为 20,913 个，测试窗口为 5,228 个。测试 RMSE 为 **3.2500 ppm**、MAE 为 **1.8164 ppm**、R² 为 **0.9793**、MAPE 为 **0.4130%**。
 
 ### 任务四 · 无监督疾病判断
 
@@ -94,10 +94,10 @@ python -m unittest tests.test_metrics tests.test_forecasting tests.test_thyroid 
 
 [聚类正文](reports/clustering.tex)和[检测正文](reports/anomaly.tex)按课程模板分节。合并时将正文及两张结果图按相对路径复制到总报告工程。独立版使用 Windows 字体，绘图后在仓库根目录执行两次 `xelatex -output-directory=results reports/images.tex`，得到 `results/images.pdf`。
 
-任务三、四的黑白版实验报告见 [实验报告_任务三与任务四.pdf](report/实验报告_任务三与任务四.pdf)，并附 [Markdown 版本](report/实验报告_任务三与任务四.md)。
+任务三、四见[修订报告](report/实验报告_任务三与任务四.md)。[同学原稿](report/实验报告_任务三与任务四.pdf)采用按行取窗的旧口径，保留供对照。
 
 ## 协作流程
 
-1. 在上表认领任务，从最新的 `main` 创建个人分支，例如 `git switch -c task1-clustering`。
+1. 按上表分工从最新的 `main` 创建个人分支，例如 `git switch -c task1-clustering`。
 2. 在对应目录实现算法和评估，补充运行说明。实验输出保存到 `results/`，原始数据、模型权重及个人信息留在本地。
 3. 运行自己的任务并记录验证结果，推送分支后向 `main` 发起 Pull Request，说明改动、复现步骤和实测指标。

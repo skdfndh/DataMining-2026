@@ -6,6 +6,7 @@ __pycache__/
 /报告/
 *.zip
 *.pdf
+!/reports/tabular.pdf
 .env
 .venv/
 *.pth

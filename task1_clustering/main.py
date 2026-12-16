@@ -41,13 +41,15 @@ def evaluate(truth, labels):
     # Align IDs for reporting only. No class name enters K-means.
     counts = contingency_matrix(truth, labels)
     rows, cols = linear_sum_assignment(counts, maximize=True)
+    # 簇数超过类别数时，未配对的簇仍应计入列联表。
+    order = np.r_[cols, np.setdiff1d(np.arange(counts.shape[1]), cols)]
     return {
         'accuracy': float(counts[rows, cols].sum() / len(labels)),
         'nmi': float(normalized_mutual_info_score(truth, labels)),
         'ari': float(adjusted_rand_score(truth, labels)),
         'classes': np.unique(truth).tolist(),
-        'cluster_ids': np.unique(labels)[cols].tolist(),
-        'counts': counts[:, cols].tolist(),
+        'cluster_ids': np.unique(labels)[order].tolist(),
+        'counts': counts[:, order].tolist(),
     }
 
 
