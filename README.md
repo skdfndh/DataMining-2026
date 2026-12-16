@@ -1,13 +1,13 @@
 # 数据挖掘导论 · 2026 课程大作业
 
-四项必做实验保留代码骨架，供小组分工开发。拓展二已独立实现，运行方法见 [企业财务问答 Agent](extension/README.md)。
+任务一、二已实现，详见[图像实验报告（PDF）](reports/images.pdf)。任务三、四保留代码骨架。拓展二的运行方法见 [企业财务问答 Agent](extension/README.md)。
 
 ## 分工与任务
 
 | 入口 | 数据文件 | 负责人 |
 | --- | --- | --- |
-| [1 · 图像无监督聚类](task1_clustering/main.py) | `Cluster.zip` | 待认领 |
-| [2 · 图像异常检测](task2_anomaly/main.py) | `Image_Anomaly_Detection.zip` | 待认领 |
+| [1 · 图像无监督聚类](task1_clustering/main.py) | `Cluster.zip` | leelyn69211111 |
+| [2 · 图像异常检测](task2_anomaly/main.py) | `Image_Anomaly_Detection.zip` | leelyn69211111 |
 | [3 · 气象时间序列预测](task3_forecasting/main.py) | `weather.csv` | 待认领 |
 | [4 · 无监督疾病判断](task4_thyroid/main.py) | `thyroid.zip` | 待认领 |
 | [拓展二 · 企业财务问答 Agent](extension/README.md) | `FinanceQA.zip` | skdfndh |
@@ -23,27 +23,54 @@
 
 ## 必做实验的本地准备
 
-使用 Python 3.11。在仓库根目录创建 `data/`，将课程云盘中的四份原始文件按上表名称直接放入，压缩包无需解压。仓库不含课程数据。
+使用 Python 3.11–3.13。图像实验实测环境为 Windows、Python 3.13.9、PyTorch 2.8.0 CPU，依赖版本见 [requirements.txt](requirements.txt)。仓库不含课程数据。
 
 ```powershell
 git clone https://github.com/skdfndh/DataMining-2026.git
 cd DataMining-2026
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+mkdir data
 ```
 
-放好数据后运行 `python check.py`，仅检查四份文件是否存在。骨架使用 Python 标准库。新增第三方依赖时，请将实际版本写入 [requirements.txt](requirements.txt)。
+从课程总压缩包中取出 `Cluster.zip` 和 `Image_Anomaly_Detection.zip` 放进 `data/`，保留这两个 ZIP 的内部结构。两个任务可以单独运行。`python check.py` 检查四份必做数据是否齐全，只做图像任务时可跳过。
 
-## 运行入口
+两个任务共用冻结的 ResNet-18，首次运行时 torchvision 自动下载权重。离线环境可提前把[官方权重](https://download.pytorch.org/models/resnet18-f37072fd.pth)放到 `data/weights/resnet18-f37072fd.pth`。不需要 GPU。
 
-从仓库根目录运行相应命令。未实现的入口会抛出 `NotImplementedError`，不会生成实验结果。
+## 复现图像实验
+
+在仓库根目录执行。单元测试不依赖课程数据或权重，绘图需要先完成两个实验。
 
 ```powershell
+python -m unittest discover -s tests -v
 python -m task1_clustering.main
 python -m task2_anomaly.main
-python -m task3_forecasting.main
-python -m task4_thyroid.main
+python plots.py
 ```
 
-[公共模块](common/) 统一定义数据目录、结果目录和随机种子。[绘图入口](plots.py) 留待确定实验输出格式后实现。
+### 任务一 · 六类图像聚类
+
+对 600 张图像分别提取 16×16 的三通道平均像素和 512 维归一化 ResNet-18 特征。固定 K=6，各运行 30 次初始化的 K-means，随机种子 2026。聚类结束后才读取标签，用匈牙利算法对齐簇编号计算 ACC。两种表示的 ACC、NMI、ARI 均为 1.0000，轮廓系数分别为 0.6834 和 0.6847。结果仅衡量本批样本的聚类质量。
+
+`results/task1/` 保存 `metrics.json`、逐图簇编号 `assignments.csv` 和列联图 `clusters.png`。
+
+### 任务二 · 产品异常检测
+
+每种产品取 160 张正常训练图建立近邻库，用剩余 40 张正常和 50 张异常训练图校准。比较整图最近邻距离与局部最近邻距离最高五项的均值。每个候选方法以验证集平衡准确率最大为准确定阈值，再选择验证分数较高的方法。分数达到阈值即判异常。测试标签只用于最终评估。
+
+| 产品 | 方法 | 阈值 | AUROC | AP | 精确率 | 召回率 | F1 | 误报 / 漏报 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 榛子（55 张） | 局部 | 0.654817 | 1.0000 | 1.0000 | 1.0000 | 0.9333 | 0.9655 | 0 / 1 |
+| 拉链（47 张） | 整图 | 0.122303 | 0.9688 | 0.9455 | 0.6522 | 1.0000 | 0.7895 | 8 / 0 |
+
+`results/task2/` 保存两种方法的 `metrics.json`、各产品的 `*_validation.csv`、测试预测 `hazelnut.csv` 和 `zipper.csv`，以及分数图 `scores.png`。0 表示正常，1 表示异常，混淆矩阵行是真值、列是预测。阈值计算使用完整精度。
+
+### 报告与其余入口
+
+[聚类正文](reports/clustering.tex)和[检测正文](reports/anomaly.tex)按课程模板分节。合并时将正文及两张结果图按相对路径复制到总报告工程。独立版使用 Windows 字体，绘图后在仓库根目录执行两次 `xelatex -output-directory=results reports/images.tex`，得到 `results/images.pdf`。
+
+任务三、四的预留入口为 `python -m task3_forecasting.main` 和 `python -m task4_thyroid.main`，目前会抛出 `NotImplementedError`。
 
 ## 协作流程
 

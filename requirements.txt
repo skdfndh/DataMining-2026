@@ -1,1 +1,9 @@
-# 当前骨架仅使用 Python 标准库。实现各题时补充实际使用的依赖和版本。
+# Tasks 1 and 2. PyTorch CPU wheels are sufficient.
+numpy==2.3.5
+scipy==1.16.3
+scikit-learn==1.7.2
+pillow==12.0.0
+torch==2.8.0
+torchvision==0.23.0
+matplotlib==3.10.6
+threadpoolctl==3.5.0

@@ -1,0 +1,30 @@
+% !TeX program = xelatex
+% From the repository root: xelatex -output-directory=results reports/images.tex
+\documentclass[UTF8,twocolumn,letterpaper,zihao=5,fontset=windows]{ctexart}
+\usepackage[left=18mm,right=18mm,top=20mm,bottom=20mm,headheight=14pt]{geometry}
+\usepackage{amsmath,graphicx,booktabs,fancyhdr,caption}
+\setmainfont{Times New Roman}
+\setlength{\columnsep}{7mm}
+\setlength{\intextsep}{7pt}
+\setlength{\textfloatsep}{10pt}
+\setlength{\parskip}{2pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{\zihao{-5}数据挖掘导论课程报告\quad 2026 年}
+\fancyfoot[C]{\zihao{-5}\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\captionsetup{font=small,skip=4pt}
+\ctexset{
+  section={format=\heiti\zihao{-4},beforeskip=6pt,afterskip=4pt},
+  subsection={format=\heiti\zihao{5},beforeskip=6pt,afterskip=3pt}
+}
+\raggedbottom
+\begin{document}
+\twocolumn[{\centering\zihao{3}\bfseries 工业图像的无监督聚类与缺陷检测\par}
+\vspace{5pt}
+{\centering\zihao{-5}数据挖掘导论课程大作业\quad 任务一与任务二\par}
+\vspace{8pt}]
+\input{reports/clustering}
+\clearpage
+\input{reports/anomaly}
+\end{document}
