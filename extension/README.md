@@ -1,0 +1,80 @@
+# 拓展二 · 企业财务问答 Agent
+
+输入公司 CIK 与英文问题，模型根据检索结果决定继续调用工具或结束，并给出带来源的英文回答。作答与评分均通过本机 Ollama 完成。仓库仅提供代码和说明，课程材料、逐题输出与评分保存在仓库外。
+
+## 安装与运行环境
+
+```powershell
+git clone https://github.com/skdfndh/DataMining-2026.git
+cd DataMining-2026
+```
+
+- Python 3.11，需 SQLite 支持 FTS5 和 porter 分词。所有 Python 代码仅依赖标准库。
+- 本地 Ollama 和 `qwen3:4b`，实测版本为 Ollama 0.40.18。先运行 `ollama list` 确认模型可用，缺少模型时可执行 `ollama pull qwen3:4b`。
+- 从课程云盘获取 FinanceQA.zip。解压至仓库的同级目录，保留 FinanceQA/agent_workspace 和 FinanceQA/evaluation_only 的相对位置。请使用全新的数据目录复现，程序不会覆盖已有实验。
+
+在仓库根目录启动 PowerShell，以下命令按本机 Ollama 进程的实际监听端口构建地址。其他系统可以直接将 OLLAMA_HOST 设为本机 HTTP 服务根地址。不要包含 /v1 或 /api。
+
+```powershell
+$env:FINANCE_WORKSPACE = (Resolve-Path '../FinanceQA/agent_workspace').Path
+$env:FINANCE_MODEL = 'qwen3:4b'
+$listener = Get-Process ollama | ForEach-Object { Get-NetTCPConnection -State Listen -OwningProcess $_.Id -ErrorAction SilentlyContinue } | Select-Object -First 1
+if (!$listener) { throw '请先启动本机 Ollama' }
+$env:OLLAMA_HOST = 'http://127.0.0.1:' + $listener.LocalPort
+```
+
+## 准备与训练
+
+```powershell
+python extension/evidence.py
+python extension/verify.py
+python extension/agent.py train --run v3
+python extension/verify.py train --run v3
+```
+
+第一步用 9 份本地 HTML 建立全文索引，保存到 agent_workspace/artifacts。第二步检查检索隔离与数值计算。后两步依次对 37 道训练题作答和核验。仅试跑时用 `python extension/agent.py train --run sample --limit 5` 和 `python extension/judge.py train --run sample`。全量核验要求题数完整。
+
+## 方法固定与正式测试
+
+检查训练结果后，按顺序执行以下命令。每条命令成功后再进入下一步。
+
+```powershell
+python extension/agent.py freeze
+python extension/finalize.py freeze
+python extension/finalize.py train
+python extension/judge.py train --run final
+python extension/verify.py train --run final --tag first
+python extension/agent.py test --run v3
+python extension/finalize.py test
+python extension/verify.py test --run final
+python extension/judge.py test --run final
+python extension/verify.py test --run final --tag first
+```
+
+冻结文件保存模型摘要、模型配置、提示词、源代码、数据库、年报与索引的哈希。测试时重新比对。19 题逐题新建对话，初始记忆为空，不继承前题的模型消息。整批预测写完后，另一个进程才调用课程评测器。不得使用测试参考答案或评分反馈优化作答方法。首次结果应单独保留。
+
+## 工具与数据口径
+
+| 操作 | 模型选择的参数 | 程序行为 |
+| --- | --- | --- |
+| report | 英文查询词 | 按 CIK 限定年报，用 SQLite FTS5 和 BM25 检索，优先近期材料，保留最多五段及文件名、片段序号 |
+| metrics | earnings、costs、balance 或 cash | 以固定参数化 SQL 查询 10-K，限定公司、币种、单位、财年末与合并口径，输出百万美元 |
+| change | 同上 | 计算相邻年度的差额和增长率，上期非正时不计算增长率 |
+| finish | 已有证据 | 结束检索并生成回答 |
+
+每题先由模型选择工具，再根据第一轮返回决定结束或调用另一种工具，最多两次工具调用。财务数值按期末日期组织，流量项目仅使用带年度 frame 的记录。同一口径优先最新披露，最近披露同日数值冲突时舍弃该期。标签不完整时可能遗漏信息。年报表格经文本化后可能丢失表头关联，财务数字应结合原始证据复核。
+
+改进版还增加了数值核验。对命中营收、利润、投资等关键词的题目，程序会独立查询同口径年报，在生成回答前提供相邻年度增减方向，再将起止值和差额附在回答后。该步骤由程序触发，单独记录为 `validation`，与模型选择的工具调用分开统计。核验仅针对可匹配的结构化指标，不能证明产品线数据、因果解释或整段自然语言都正确。
+
+[finalize.py](finalize.py) 在任何正式测试前单独冻结。它在已有年度值时复核部分英文金额变化句，针对前后两处金额都可解析但涨跌方向相反的句子，以及同时包含美元金额、增长词和百分比的部分句子，移除相应表述、记录原句，并在上期为正且本期非负时按同一财务标签计算同比。这些规则只覆盖特定英文格式，不能纠正所有语义或数值错误。公司合计和单项产品不可混用。
+
+## 文件与验证
+
+- [agent.py](agent.py) 包含决策循环、提示词和冻结逻辑。[evidence.py](evidence.py) 管理索引和数据工具。[local.py](local.py) 负责本机模型通信。
+- [judge.py](judge.py) 在本机临时分配回环端口，将课程 evaluate.py 的请求转给独立无历史的模型会话。保留教师提供的评测程序和原始提示词，限定 JSON 输出结构。作答与评测共用同一模型权重，支持率仅衡量该检查器对证据的判定。
+- [verify.py](verify.py) 核对题号、非空回答、工具边界、调用次数、模型用量、冻结状态与评测分母。检查时请保持 Python 断言开启。
+- `agent_workspace/outputs/{split}_v3/` 包含预测、工具调用日志和运行配置。JSONL 日志包含真实工具参数、返回值、错误、模型输入输出 token 数和耗时。回答末尾的 Retrieved 列出部分检索来源，不能视作对每个陈述的逐字核验。
+- `agent_workspace/outputs/{split}_final/` 保存程序复核后的正式预测、含复核记录的完整日志和方法摘要。草稿与正式结果沿用同一次模型调用，勿重复统计。
+- `evaluation_outputs/{split}_final_first/` 包含格式检查、课程评分和检查器用量。在评测接口失败时，仅对原预测追加不同的 `--tag`，并用相同标签核验。不可覆盖已有评分。
+
+未使用额外的训练记忆、外部搜索或付费模型接口。不要将数据目录、测试参考答案、评测请求或逐题日志提交至公开仓库。
