@@ -78,3 +78,19 @@ python extension/verify.py test --run final --tag first
 - `evaluation_outputs/{split}_final_first/` 包含格式检查、课程评分和检查器用量。在评测接口失败时，仅对原预测追加不同的 `--tag`，并用相同标签核验。不可覆盖已有评分。
 
 未使用额外的训练记忆、外部搜索或付费模型接口。不要将数据目录、测试参考答案、评测请求或逐题日志提交至公开仓库。
+
+## 正式测试后的补充实验（仅训练集）
+
+[quality.py](quality.py) 复用 `train_final` 的回答与检索日志，按财年重新查证结构化金额，并从本地年报索引补查债务、产品销售和运输量表格。作答阶段不再调用模型，评分仍由独立的课程检查器执行。原有冻结代码和首次测试结果保持不变。
+
+沿用上文的环境变量，先完成训练集正式版和索引构建，再在仓库根目录执行以下命令。
+
+```powershell
+python extension/test_quality.py -v
+python extension/quality.py --run quality
+python extension/judge.py train --run quality
+```
+
+回放只接受运行名。重复实验时请为回放和评分同时换用新的运行名。输出位于 `agent_workspace/outputs/train_quality/`。其中 `predictions.json` 供课程检查器读取，`audit.json` 记录被替换的原句、结构化证据、表格片段和引用匹配，`replay.json` 记录输入输出摘要和回放耗时。原始模型调用仍查 `train_final/events.jsonl`。回放耗时不含原始生成和独立评分。
+
+补充实验只将最新财年和上一财年都可用的同口径数值用于同比。缺失值不补零。表格解析仅覆盖指定布局，无法识别时不生成表格结论。正文中的 seq 编号需能唯一定位到检索片段才补入来源列表。引用覆盖率按出现次数统计，只衡量来源能否定位。它和课程检查器给出的支持率都无法替代对财务事实的逐句核验。
