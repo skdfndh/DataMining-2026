@@ -25,7 +25,7 @@
 
 ## 必做实验的本地准备
 
-使用 Python 3.11–3.13。图像实验实测环境为 Windows、Python 3.13.9、PyTorch 2.8.0 CPU，依赖版本见 [requirements.txt](requirements.txt)。仓库不含课程数据。
+使用 Python 3.11–3.13。原图像实验在 Windows、Python 3.13.9 和 PyTorch 2.8.0 CPU 上完成。当前 [requirements.txt](requirements.txt) 使用 PyTorch 2.13.0、torchvision 0.28.0 和 Pillow 13.0.0。仓库不含课程数据。
 
 ```powershell
 git clone https://github.com/skdfndh/DataMining-2026.git
